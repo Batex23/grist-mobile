@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Grist – widget en plein écran (mobile)
 // @namespace    https://github.com/Batex23/grist-mobile
-// @version      1.0.0
+// @version      1.1.0
 // @description  Sur téléphone, affiche uniquement le HTML du widget personnalisé, bord à bord : plus aucune barre Grist ni barre du navigateur.
 // @author       Batex23
 // @match        https://grist.numerique.gouv.fr/*
@@ -24,20 +24,27 @@
   /* ---------- Style : l'iframe du widget recouvre tout l'écran ---------- */
   const css = document.createElement('style');
   css.textContent = `
-    html.gwfs-on, html.gwfs-on body { overflow:hidden !important; overscroll-behavior:none !important; }
+    /* Tout ce qui n'est pas le widget devient invisible ET traversable (barres Grist comprises,
+       même quand elles sont « au-dessus » du widget dans l'empilement de Grist) */
+    html.gwfs-on, html.gwfs-on body { overflow:hidden !important; overscroll-behavior:none !important; background:#fff !important; }
+    html.gwfs-on body * { visibility:hidden !important; }
+    html.gwfs-on iframe.gwfs-target, html.gwfs-on #gwfs-btn { visibility:visible !important; }
+    /* Chaque parent du widget passe au premier plan (sinon position:fixed reste prisonnier d'un parent) */
+    html.gwfs-on .gwfs-anc { z-index:2147483600 !important; transform:none !important; filter:none !important; contain:none !important;
+      overflow:visible !important; will-change:auto !important; }
     iframe.gwfs-target {
       position:fixed !important; inset:0 !important; width:100vw !important; height:100dvh !important;
       max-width:none !important; max-height:none !important; margin:0 !important; border:0 !important;
-      z-index:2147483600 !important; background:#fff !important; visibility:visible !important;
+      z-index:2147483600 !important; background:#fff !important;
     }
+    /* Petit onglet sur le bord droit, à mi-hauteur : loin des barres d'onglets des widgets */
     #gwfs-btn {
-      position:fixed; z-index:2147483647; right:10px; bottom:calc(env(safe-area-inset-bottom) + 10px);
-      width:38px; height:38px; border-radius:50%; border:0; background:rgba(22,179,120,.85); color:#fff;
-      font:18px/38px sans-serif; text-align:center; box-shadow:0 2px 8px rgba(0,0,0,.3); opacity:.55;
-      transition:opacity .2s; padding:0; touch-action:manipulation;
+      position:fixed; z-index:2147483647; right:0; top:42%; width:26px; height:46px; padding:0;
+      border:0; border-radius:12px 0 0 12px; background:rgba(15,23,42,.55); color:#fff;
+      font:15px/46px sans-serif; text-align:center; box-shadow:-2px 2px 8px rgba(0,0,0,.25); opacity:.6; touch-action:manipulation;
     }
     #gwfs-btn:active { opacity:1; }
-    html:not(.gwfs-on) #gwfs-btn { opacity:.9; }
+    html:not(.gwfs-on) #gwfs-btn { background:rgba(22,179,120,.9); opacity:.9; }
   `;
   document.head.appendChild(css);
 
@@ -63,8 +70,12 @@
   function apply() {
     const target = enabled && isMobile() ? visibleWidget() : null;
     if (target !== current) {
+      document.querySelectorAll('.gwfs-anc').forEach(el => el.classList.remove('gwfs-anc'));
       if (current) current.classList.remove('gwfs-target');
-      if (target) target.classList.add('gwfs-target');
+      if (target) {
+        target.classList.add('gwfs-target');
+        for (let el = target.parentElement; el && el !== document.body; el = el.parentElement) el.classList.add('gwfs-anc');
+      }
       current = target;
     }
     document.documentElement.classList.toggle('gwfs-on', !!current);
