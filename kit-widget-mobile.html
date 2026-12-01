@@ -1,0 +1,101 @@
+<!--
+  KIT MOBILE POUR WIDGETS GRIST
+  ─────────────────────────────
+  À coller juste avant </head> dans chacun de tes widgets personnalisés
+  (GPREV Connect, Suivi des dossiers, Commissions de sécurité…).
+
+  Ce qu'il fait, sous 700 px de large (téléphone) :
+   • ajoute la classe "is-mobile" sur <html> pour tes propres règles CSS ;
+   • tableaux → fiches empilées (chaque cellule affiche le nom de sa colonne) ;
+   • boutons et champs plus grands (doigt), police 16 px (évite le zoom iOS) ;
+   • barres d'outils / filtres qui passent à la ligne ou défilent horizontalement ;
+   • modales en plein écran, images et cartes à 100 % de la largeur.
+
+  Rien ne change sur ordinateur.
+  Pour exclure un tableau de la transformation en fiches : <table class="keep-table">.
+-->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+@media (max-width: 700px){
+  html, body { font-size:16px; -webkit-text-size-adjust:100%; overflow-x:hidden; }
+  body { padding:8px !important; }
+
+  /* Mise en page : les colonnes côte à côte s'empilent */
+  .row, .columns, .cols, .grid, .flex, [class*="col-"], .layout, .container, .wrapper {
+    flex-wrap:wrap !important; max-width:100% !important;
+  }
+  [class*="col-"], .column, .sidebar, .panel, aside {
+    width:100% !important; flex:1 1 100% !important; min-width:0 !important;
+  }
+
+  /* Cibles tactiles */
+  button, .btn, a.button, select, input, textarea {
+    min-height:44px; font-size:16px !important;
+  }
+  input:not([type=checkbox]):not([type=radio]), select, textarea { width:100%; max-width:100%; }
+
+  /* Barres d'outils / filtres / onglets : défilement horizontal */
+  .toolbar, .filters, .tabs, nav, .actions {
+    display:flex; flex-wrap:nowrap !important; overflow-x:auto; gap:8px;
+    -webkit-overflow-scrolling:touch; scrollbar-width:none;
+  }
+  .toolbar > *, .filters > *, .tabs > *, nav > *, .actions > * { flex:none; }
+
+  /* Tableaux → fiches */
+  table:not(.keep-table), table:not(.keep-table) tbody, table:not(.keep-table) tr, table:not(.keep-table) td {
+    display:block; width:100% !important;
+  }
+  table:not(.keep-table) thead { display:none; }
+  table:not(.keep-table) tr {
+    margin:0 0 10px; padding:8px 12px; border:1px solid rgba(128,128,128,.25);
+    border-radius:12px; background:rgba(128,128,128,.04);
+  }
+  table:not(.keep-table) td {
+    border:0 !important; padding:4px 0 !important; text-align:left !important;
+    display:flex; gap:10px; justify-content:space-between;
+  }
+  table:not(.keep-table) td[data-label]::before {
+    content:attr(data-label); font-weight:600; opacity:.65; flex:none; max-width:45%;
+  }
+  table.keep-table { display:block; overflow-x:auto; }
+
+  /* Modales et fenêtres : plein écran */
+  .modal, .dialog, .popup, [role="dialog"] {
+    width:100vw !important; max-width:100vw !important; left:0 !important; right:0 !important;
+    max-height:100dvh !important; border-radius:16px 16px 0 0 !important; overflow:auto;
+  }
+
+  /* Médias, cartes Leaflet, graphiques */
+  img, video, canvas, svg, iframe, .leaflet-container, .chart { max-width:100% !important; }
+  .leaflet-container { height:60vh !important; }
+
+  /* Textes longs */
+  td, p, li, .card { overflow-wrap:anywhere; }
+}
+</style>
+<script>
+(function(){
+  var mq = window.matchMedia('(max-width: 700px)');
+  function flag(){ document.documentElement.classList.toggle('is-mobile', mq.matches); }
+  flag(); (mq.addEventListener ? mq.addEventListener('change', flag) : mq.addListener(flag));
+
+  // Ajoute data-label (nom de colonne) à chaque cellule, même pour les tableaux générés plus tard
+  function label(root){
+    (root.querySelectorAll ? root : document).querySelectorAll('table:not(.keep-table)').forEach(function(t){
+      var heads = Array.prototype.map.call(t.querySelectorAll('thead th'), function(th){ return th.textContent.trim(); });
+      if(!heads.length) return;
+      t.querySelectorAll('tbody tr').forEach(function(tr){
+        Array.prototype.forEach.call(tr.children, function(td, i){
+          if(!td.hasAttribute('data-label') && heads[i]) td.setAttribute('data-label', heads[i]);
+        });
+      });
+    });
+  }
+  var pending = false;
+  new MutationObserver(function(){
+    if(pending) return; pending = true;
+    requestAnimationFrame(function(){ pending = false; label(document); });
+  }).observe(document.documentElement, { childList:true, subtree:true });
+  document.addEventListener('DOMContentLoaded', function(){ label(document); });
+})();
+</script>
