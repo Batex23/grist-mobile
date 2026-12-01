@@ -1,6 +1,6 @@
 // Service worker minimal : met l'interface en cache pour un lancement instantané.
 // Les appels à Grist (API et pages) ne sont jamais mis en cache.
-const CACHE = 'grist-mobile-v2';
+const CACHE = 'grist-mobile-v3';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 self.addEventListener('install', e => {

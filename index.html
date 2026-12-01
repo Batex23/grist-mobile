@@ -107,7 +107,19 @@ function docUrl(d, pageId){
   if(pageId) u += `/p/${pageId}`;
   return u;
 }
+// Mode « widget seul » : Grist masque son interface (barres, menus, panneaux) avec ?style=singlePage,
+// sans passer en lecture seule (contrairement à ?embed=true).
+function cleanUrl(u){
+  if(cfg.fullWidget === false) return u;
+  try{
+    const url = new URL(u);
+    if(url.origin !== new URL(base()).origin || !/\/p\/\d+/.test(url.pathname)) return u;
+    url.searchParams.set('style', 'singlePage');
+    return url.href;
+  }catch(e){ return u; }
+}
 function openUrl(u){
+  u = cleanUrl(u);
   if(cfg.openMode === 'new') window.open(u, '_blank', 'noopener');
   else location.href = u;
 }
@@ -317,6 +329,8 @@ function openSettings(message, isErr){
     <details style="margin-top:12px"><summary class="note">Avancé : clé API (autres serveurs Grist uniquement)</summary>
     <input id="sKey" type="password" value="${esc(cfg.apiKey)}" autocomplete="off" placeholder="Inutile sur grist.numerique.gouv.fr" style="margin-top:8px">
     <p class="note">grist.numerique.gouv.fr refuse les clés API depuis une autre appli : laisse ce champ vide et utilise le QR code.</p></details>
+    <label>Affichage des pages</label>
+    <select id="sFull"><option value="1">Widget seul, plein écran (sans l'interface Grist)</option><option value="0">Interface Grist complète</option></select>
     <label>Ouverture des liens</label>
     <select id="sOpen"><option value="same">Dans l'appli (même fenêtre)</option><option value="new">Dans le navigateur (nouvel onglet)</option></select>
     <label>Thème</label>
@@ -324,7 +338,9 @@ function openSettings(message, isErr){
     <div class="btns"><button class="btn" id="sCancel">Fermer</button><button class="btn p" id="sSave">Enregistrer et synchroniser</button></div>
     <div class="btns"><button class="btn" id="sExport">Exporter</button><button class="btn" id="sImport">Importer</button><button class="btn d" id="sReset">Tout effacer</button></div>
     <p class="note">Exporter/Importer : copie tes raccourcis et favoris pour les transférer sur un autre téléphone (la clé API n'est pas exportée).</p>`);
-  $('#sOpen').value = cfg.openMode; $('#sTheme').value = LS.get('theme','');
+  $('#sOpen').value = cfg.openMode; $('#sFull').value = cfg.fullWidget === false ? '0' : '1';
+  $('#sFull').onchange = () => { cfg.fullWidget = $('#sFull').value === '1'; save(); toast('Enregistré'); };
+$('#sTheme').value = LS.get('theme','');
   $('#sCancel').onclick = closeSheet;
   $('#sHelp').onclick = openSyncHelp;
   $('#sSave').onclick = () => {
