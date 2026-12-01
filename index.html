@@ -131,8 +131,62 @@ async function fetchPages(docId){
       .map(f => ({ id:f.viewRef, name:names[f.viewRef]||('Page '+f.viewRef), indent:f.indentation||0 }));
   }
 }
+/* ================= Import par lien (#import=…) ================= */
+const SCRIPT_URL = new URL('grist-mobile-export.user.js', location.href.split('#')[0]).href;
+async function decodePayload(code){
+  code = code.trim();
+  const m = code.match(/#import=([A-Za-z0-9_-]+)/); if(m) code = m[1];
+  const b64 = code.replace(/-/g,'+').replace(/_/g,'/') + '==='.slice((code.length+3)%4);
+  const bin = atob(b64); const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const p = JSON.parse(await new Response(stream).text());
+  if(p.v !== 1 || !Array.isArray(p.d)) throw new Error('format');
+  return p;
+}
+function applyPayload(p){
+  if(p.s) cfg.server = p.s;
+  docs = p.d.map(([id, urlId, name, ws, org, orgName, pages]) => ({
+    id, urlId: urlId || id, name, ws, org, orgName,
+    pages: (pages||[]).map(([pid, pname, ind]) => ({ id:pid, name:pname, indent:ind||0 }))
+  }));
+  lastSync = new Date(p.t || Date.now()).toISOString();
+  save(); view = { name:'home' }; render();
+}
+async function importFromHash(){
+  if(!location.hash.startsWith('#import=')) return;
+  const code = location.hash;
+  history.replaceState(null, '', location.pathname + location.search);
+  try{
+    const p = await decodePayload(code); applyPayload(p);
+    const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    if(standalone) return toast(`${docs.length} document(s) importé(s)`);
+    openSheet(`<h3>✅ ${docs.length} document(s) importé(s)</h3>
+      <p>Tes documents sont prêts dans cette page.</p>
+      <p class="note"><b>Pas encore installée ?</b> Ajoute maintenant l'appli à l'écran d'accueil (Safari : Partager → « Sur l'écran d'accueil » ; Chrome : ⋮ → « Installer »).</p>
+      <p class="note"><b>Sur iPhone, si l'appli est déjà installée</b> et n'affiche pas tes documents : copie le code ci-dessous, puis dans l'appli ⚙ → Importer → colle.</p>
+      <div class="btns"><button class="btn" id="iCopy">Copier le code</button><button class="btn p" id="iOk">OK</button></div>`);
+    $('#iOk').onclick = closeSheet;
+    $('#iCopy').onclick = async () => { try{ await navigator.clipboard.writeText(code); toast('Code copié'); }catch(e){ prompt('Copie ce code :', code); } };
+  }catch(e){ toast("Lien d'import invalide ou incomplet"); }
+}
+function openSyncHelp(){
+  openSheet(`<h3>Mettre à jour mes documents</h3>
+    <p>Grist n'accepte pas qu'une autre appli lise tes documents à distance. On passe donc par ton ordinateur, où tu es déjà connecté :</p>
+    <ol style="padding-left:20px;margin:8px 0">
+      <li><b>Une seule fois :</b> installe le script Tampermonkey (lien ci-dessous, à ouvrir sur l'ordinateur).</li>
+      <li>Ouvre <b>grist.numerique.gouv.fr</b> sur l'ordinateur et clique sur le bouton vert <b>📱</b> en bas à droite.</li>
+      <li>Scanne le QR code avec ton téléphone : tes documents et pages arrivent ici.</li>
+    </ol>
+    <label>Lien du script (à ouvrir sur l'ordinateur)</label>
+    <input readonly value="${esc(SCRIPT_URL)}" onclick="this.select()">
+    <div class="btns"><button class="btn" id="hCopy">Copier le lien</button><button class="btn p" id="hOk">OK</button></div>
+    <p class="note">Aucune clé API n'est nécessaire. Le QR code ne passe par aucun serveur : les données sont dans le lien lui-même.</p>`);
+  $('#hOk').onclick = closeSheet;
+  $('#hCopy').onclick = async () => { try{ await navigator.clipboard.writeText(SCRIPT_URL); toast('Lien copié'); }catch(e){ prompt('Copie ce lien :', SCRIPT_URL); } };
+}
+
 async function sync(){
-  if(!cfg.apiKey){ openSettings('Ajoute ta clé API pour importer tes documents.'); return; }
+  if(!cfg.apiKey){ openSyncHelp(); return; }
   toast('Synchronisation…');
   try{
     const orgs = await api('/orgs');
@@ -155,9 +209,8 @@ async function sync(){
     toast(`${docs.length} document(s) importé(s)`);
   }catch(e){
     const cors = e instanceof TypeError;
-    openSettings(cors
-      ? "Le serveur Grist a refusé la connexion depuis cette page (CORS ou réseau). Tu peux continuer avec des raccourcis manuels (bouton +)."
-      : 'Erreur API : '+e.message, true);
+    if(cors){ openSyncHelp(); toast("Ce serveur refuse la clé API : utilise le QR code"); }
+    else openSettings('Erreur API : '+e.message, true);
   }
 }
 
@@ -215,8 +268,8 @@ function render(){
     h += `<div class="empty">
       <p style="font-size:40px;margin:0">📱</p>
       <p><b>Bienvenue !</b></p>
-      <p>Ajoute ta clé API Grist dans les réglages (⚙) pour importer tous tes documents et leurs pages, ou crée un raccourci à la main avec le bouton +.</p>
-      <button class="btn p" id="goSet" style="max-width:260px">Configurer</button></div>`;
+      <p>Pour importer tous tes documents et leurs pages, scanne le QR code généré depuis Grist sur ton ordinateur. Tu peux aussi créer un raccourci à la main avec le bouton +.</p>
+      <button class="btn p" id="goSet" style="max-width:260px">Comment faire ?</button></div>`;
   }
   $('#main').innerHTML = h; bindHome();
 }
@@ -237,7 +290,7 @@ function renderDoc(){
 function bindHome(){
   const q = $('#q');
   if(q) q.addEventListener('input', e => { LS.set('q', e.target.value); const pos=e.target.selectionStart; render(); const n=$('#q'); n.focus(); n.setSelectionRange(pos,pos); });
-  const g = $('#goSet'); if(g) g.onclick = () => openSettings();
+  const g = $('#goSet'); if(g) g.onclick = openSyncHelp;
   document.querySelectorAll('[data-fav]').forEach(b => b.onclick = e => {
     e.stopPropagation(); const k=b.dataset.fav;
     favs = favs.includes(k) ? favs.filter(x=>x!==k) : [...favs, k]; save(); render();
@@ -260,9 +313,10 @@ function openSettings(message, isErr){
     ${message?`<div class="msg ${isErr?'err':'ok'}">${esc(message)}</div>`:''}
     <label>Adresse du serveur Grist</label>
     <input id="sServer" value="${esc(cfg.server)}" inputmode="url">
-    <label>Clé API (Grist → Paramètres du profil → Clé API)</label>
-    <input id="sKey" type="password" value="${esc(cfg.apiKey)}" autocomplete="off" placeholder="Laisser vide pour n'utiliser que des raccourcis">
-    <p class="note">La clé reste uniquement sur ce téléphone. Elle sert à lister tes documents et leurs pages.</p>
+    <div class="btns" style="margin-top:12px"><button class="btn p" id="sHelp">📱 Mettre à jour mes documents (QR code)</button></div>
+    <details style="margin-top:12px"><summary class="note">Avancé : clé API (autres serveurs Grist uniquement)</summary>
+    <input id="sKey" type="password" value="${esc(cfg.apiKey)}" autocomplete="off" placeholder="Inutile sur grist.numerique.gouv.fr" style="margin-top:8px">
+    <p class="note">grist.numerique.gouv.fr refuse les clés API depuis une autre appli : laisse ce champ vide et utilise le QR code.</p></details>
     <label>Ouverture des liens</label>
     <select id="sOpen"><option value="same">Dans l'appli (même fenêtre)</option><option value="new">Dans le navigateur (nouvel onglet)</option></select>
     <label>Thème</label>
@@ -272,6 +326,7 @@ function openSettings(message, isErr){
     <p class="note">Exporter/Importer : copie tes raccourcis et favoris pour les transférer sur un autre téléphone (la clé API n'est pas exportée).</p>`);
   $('#sOpen').value = cfg.openMode; $('#sTheme').value = LS.get('theme','');
   $('#sCancel').onclick = closeSheet;
+  $('#sHelp').onclick = openSyncHelp;
   $('#sSave').onclick = () => {
     cfg.server = $('#sServer').value.trim() || cfg.server; cfg.apiKey = $('#sKey').value.trim(); cfg.openMode = $('#sOpen').value;
     LS.set('theme', $('#sTheme').value); applyTheme(); save(); closeSheet(); render(); if(cfg.apiKey) sync();
@@ -280,8 +335,12 @@ function openSettings(message, isErr){
     const data = JSON.stringify({ server:cfg.server, shortcuts, favs });
     try{ await navigator.clipboard.writeText(data); toast('Copié dans le presse-papiers'); }catch(e){ prompt('Copie ce texte :', data); }
   };
-  $('#sImport').onclick = () => {
-    const t = prompt('Colle ici le texte exporté :'); if(!t) return;
+  $('#sImport').onclick = async () => {
+    const t = prompt('Colle ici le texte exporté ou le code / lien d\'import :'); if(!t) return;
+    if(!t.trim().startsWith('{')){
+      try{ applyPayload(await decodePayload(t)); closeSheet(); return toast(`${docs.length} document(s) importé(s)`); }
+      catch(e){ return toast('Code invalide'); }
+    }
     try{ const d=JSON.parse(t); if(d.server) cfg.server=d.server; shortcuts=d.shortcuts||shortcuts; favs=d.favs||favs; save(); closeSheet(); render(); toast('Importé'); }
     catch(e){ toast('Texte invalide'); }
   };
@@ -314,7 +373,8 @@ $('#syncBtn').onclick = sync;
 $('#fab').onclick = () => editShortcut('');
 $('#backBtn').onclick = () => history.back();
 window.onpopstate = () => { view={name:'home'}; render(); };
-applyTheme(); render();
+applyTheme(); render(); importFromHash();
+window.addEventListener('hashchange', importFromHash);
 if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
